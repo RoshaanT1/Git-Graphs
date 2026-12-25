@@ -51,7 +51,7 @@ Run the tests with `npm test`.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FRoshaanT1%2FGit-Graphs&env=GITHUB_TOKEN&envDescription=A%20GitHub%20token%20with%20no%20scopes%20ticked)
 
-It asks for one setting, `GITHUB_TOKEN`: the same kind of token as above.
+It asks for one setting, `GITHUB_TOKEN`: the same kind of token as above. To count page views, turn on Web Analytics for the project in Vercel.
 
 Answers are cached for 6 hours, and committer lists for 24. A first lookup reads up to 80 repos, and checks follows one by one for accounts with long follower lists. GitHub allows a token 5,000 of these requests an hour. When the limit is reached, the server stops asking until it resets.
 
@@ -77,7 +77,9 @@ A lookup has four chances to work:
 
 ## Privacy
 
-Git Graphs shows only what GitHub already shows publicly. Private repos are dropped on the server, email addresses are never read, and there are no accounts, cookies or trackers. Pages about people ask search engines not to index them.
+Git Graphs shows only what GitHub already shows publicly. Private repos are dropped on the server, email addresses are never read, and there are no accounts or cookies. Pages about people ask search engines not to index them.
+
+Page views are counted with [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy), which uses no cookies. The usernames and repos people look up are removed from the address before a view is counted.
 
 If you don't want to appear on the site, [open an issue](https://github.com/RoshaanT1/Git-Graphs/issues) from your account and your username will be hidden.
 
@@ -87,6 +89,7 @@ If you don't want to appear on the site, [open an issue](https://github.com/Rosh
 - `public/direct.js`: the browser's own route to GitHub, for when the server can't answer
 - `public/data.js`: ranking, scoring and copy detection
 - `public/app.js`: pages, panel and loading
+- `public/analytics.js`: page view counts, with names removed
 - `dev.js`: local server that stands in for Vercel
 
 The network view:
