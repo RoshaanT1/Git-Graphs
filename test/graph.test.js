@@ -25,9 +25,25 @@ test('every kind of tie gets its own line', () => {
   assert.deepEqual(of('person:ann'), ['code', 'code', 'follows', 'forks']);
   assert.deepEqual(of('person:bob'), ['code', 'follows']);
   assert.deepEqual(of('person:cat'), ['stars']);
-  assert.equal(g.links.find((l) => l.b === 'person:bob' && l.color === 'follows').dashed, true);
   const twice = g.links.filter((l) => l.a === 'repo:me/app' && l.b === 'person:ann');
   assert.notEqual(twice[0].bend, twice[1].bend);
+});
+
+test('follows say which way they go, and when nobody checked', () => {
+  const eve = person('eve', { theyFollow: true, userFollows: null });
+  const { links } = followGraph({ me, people: [ann, bob, eve], repos: [] });
+  const of = (who) => links.find((l) => l.b === `person:${who}`);
+  assert.deepEqual([of('ann').dashed, of('ann').dotted], [undefined, undefined]);
+  assert.equal(of('bob').dashed, true);
+  assert.deepEqual([of('eve').dashed, of('eve').dotted], [undefined, true]);
+});
+
+test('a forked repo outside the ranking keeps its size and its owner', () => {
+  const g = peopleGraph({ me, people: [person('fan', { forked: ['me/huge'] })], repos, layers: all, value, commitsOf: () => 9000 });
+  sound(g);
+  const r = (id) => g.nodes.find((n) => n.id === `repo:${id}`).r;
+  assert.ok(r('me/huge') > r('me/app'));
+  assert.ok(g.links.some((l) => l.a === 'me' && l.b === 'repo:me/huge'));
 });
 
 test('a tab shows only its own kind of tie, and nobody without one', () => {

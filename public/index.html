@@ -18,7 +18,7 @@
   <script src="/theme.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
-<body data-page="home">
+<body data-page="home" data-look="orbit">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.500"/><path d="m13.200 13.200 3.800 3.800"/></symbol>
     <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.500 11.800A7 7 0 0 1 8.200 3.500a7 7 0 1 0 8.300 8.300Z"/></symbol>
@@ -67,9 +67,17 @@
     </section>
     <section class="stage" aria-label="Graph">
       <div class="who" id="identity"></div>
+      <div class="look" id="look" role="group" aria-label="Graph style">
+        <button type="button" data-look="orbit">Orbit</button>
+        <button type="button" data-look="network">Network</button>
+      </div>
       <div class="plot">
-        <canvas id="canvas" aria-hidden="true"></canvas>
-        <div class="zoom" id="zoom" role="group" aria-label="Zoom">
+        <canvas id="table" class="orbit" aria-hidden="true"></canvas>
+        <canvas id="words" class="orbit" aria-hidden="true"></canvas>
+        <p class="hint orbit" id="hint">Drag to turn</p>
+        <button class="reset orbit" id="reset" type="button" hidden>Reset view</button>
+        <canvas id="canvas" class="network" aria-hidden="true"></canvas>
+        <div class="zoom network" id="zoom" role="group" aria-label="Zoom">
           <button type="button" data-zoom="1.4" aria-label="Zoom in">+</button>
           <button type="button" data-zoom="0.714" aria-label="Zoom out">−</button>
           <button type="button" data-zoom="fit" aria-label="Show everything"><svg class="icon" aria-hidden="true"><use href="#i-fit"/></svg></button>

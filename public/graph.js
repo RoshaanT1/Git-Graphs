@@ -29,9 +29,15 @@ const width = (n, most) => 0.6 + 2.6 * log(n, most) ** 2;
 /**
  * The whole network, or one kind of tie. `layers` is a set of code, forks, follows and stars.
  * people: ranked, strongest first. repos: [{ repo, own, commits, waiting }]
+ * commitsOf(repo) sizes the user's repos that were forked but aren't among `repos`.
  */
-export function peopleGraph({ me, people, repos, layers, value, sub }) {
+export function peopleGraph({ me, people, repos, layers, value, sub, commitsOf = () => 0 }) {
   const shown = people.slice(0, MOST_PEOPLE);
+  if (layers.has('forks')) {
+    const have = new Set(repos.map((r) => r.repo));
+    const more = [...new Set(shown.flatMap((p) => p.forked))].filter((repo) => !have.has(repo));
+    repos = [...repos, ...more.map((repo) => ({ repo, own: true, commits: commitsOf(repo), color: commitsOf(repo) ? 'code' : 'line' }))];
+  }
   const strongest = Math.max(1, ...shown.map(value));
   const nodes = [meNode(me)], links = [];
   const known = new Map();
@@ -51,8 +57,13 @@ export function peopleGraph({ me, people, repos, layers, value, sub }) {
     const node = personNode(p, i, value(p) / strongest, sub?.(p));
     const mine = [];
     if (layers.has('code')) for (const s of p.shared) if (known.has(s.repo)) mine.push({ a: `repo:${s.repo}`, b: node.id, color: 'code', w: width(s.commits, heaviest), n: s.commits, len: 34, pull: 0.5 + 0.5 * log(s.commits, heaviest) });
-    if (layers.has('forks')) for (const repo of p.forked) mine.push({ a: addRepo(repo, true, 0).id, b: node.id, color: 'forks', w: 1.1, len: 40, pull: 0.6 });
-    if (layers.has('follows') && (p.theyFollow || p.userFollows)) mine.push({ a: 'me', b: node.id, color: 'follows', w: p.theyFollow && p.userFollows ? 1.5 : 0.9, dashed: !(p.theyFollow && p.userFollows), len: 150, pull: 0.12 });
+    if (layers.has('forks')) for (const repo of p.forked) mine.push({ a: `repo:${repo}`, b: node.id, color: 'forks', w: 1.1, len: 40, pull: 0.6 });
+    if (layers.has('follows') && (p.theyFollow || p.userFollows)) {
+      const both = p.theyFollow && p.userFollows, unsure = p.theyFollow === null || p.userFollows === null;
+      // Beside other kinds of ties a line only says that there is a follow. On its own it says which way.
+      const way = layers.size > 1 || both ? {} : unsure ? { dotted: true } : { dashed: true };
+      mine.push({ a: 'me', b: node.id, color: 'follows', w: both ? 1.5 : 0.9, ...way, len: 150, pull: 0.12 });
+    }
     if (layers.has('stars') && p.starred.length) mine.push({ a: 'me', b: node.id, color: 'stars', w: 0.8 + Math.min(4, p.starred.length) * 0.35, n: p.starred.length, len: 165, pull: 0.12 });
     if (!mine.length) return;
     if (mine.every((l) => l.a === 'me')) mine.forEach((l) => { l.pull = 0.4; l.len = loose(node.id); }); // nothing else holds them

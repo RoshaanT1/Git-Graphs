@@ -1,5 +1,7 @@
-import { Stage } from './stage.js';
+import { Table } from './table.js';
+import { Network } from './network.js';
 import { askGitHub } from './direct.js';
+import { ghostScene, loadingScene, orbitScene, ringScene } from './layout.js';
 import { followGraph, peopleGraph, projectGraph, repoGraph, repoName, starGraph } from './graph.js';
 import { commitsBy, committersOf, connections, countedProjects, DRAWN, findCopies, followKey, placeOf, rankPeople, TOP } from './data.js';
 
@@ -60,7 +62,53 @@ const newData = (user) => ({
 let d = null;
 const recent = new Map(); // the last few people, so going back is instant
 
-const stage = new Stage($('canvas'), { onHover: markRow, onPick: pick, avoid: () => [...$('identity').children, $('zoom'), ...document.querySelectorAll('.hero > *')] });
+// ---------- The two ways to draw it ----------
+
+// Orbit seats the strongest people around a table. Network draws everyone, and the lines between them.
+const overlays = () => [...$('identity').children, $('look'), ...document.querySelectorAll('.hero > *')];
+const makeStage = {
+  orbit: () => new Table($('table'), $('words'), { onHover: markRow, onPick: pick, onTurn: (away) => { $('reset').hidden = !away; }, avoid: () => [...overlays(), $('hint'), $('reset')] }),
+  network: () => new Network($('canvas'), { onHover: markRow, onPick: pick, avoid: () => [...overlays(), $('zoom')] }),
+};
+const stages = {}; // made when first used
+let look, stage;
+function setLook(next) {
+  look = next;
+  document.body.dataset.look = next;
+  for (const b of $('look').children) b.setAttribute('aria-pressed', String(b.dataset.look === next));
+  stage = stages[next] ??= makeStage[next]();
+}
+{
+  let saved = null;
+  try { saved = localStorage.getItem('look'); } catch {}
+  setLook(saved === 'network' ? 'network' : 'orbit');
+}
+const inOrbit = () => look === 'orbit';
+/** The graph that is out of sight forgets the last person as soon as the page moves on. */
+let owner = null;
+function claim(user) {
+  if (owner === user) return;
+  owner = user;
+  for (const s of Object.values(stages)) if (s !== stage) s.clear();
+}
+
+let sceneFor = null; // builds the current orbit scene for any size, so it can be saved larger than the screen
+/** Shows an orbit scene. `name` says which view it belongs to, `idle` how the table moves by itself. */
+function paint(build, name, idle = null) {
+  sceneFor = build;
+  stage.idle = idle;
+  stage.show(build(stage.size()), name);
+}
+/** The legend is written after the graph is drawn. If it took another line, the graph has to fit the rest. */
+function refit() {
+  const { w, h: tall } = stage, now = stage.size();
+  if (inOrbit() && sceneFor && (now.w !== w || now.h !== tall)) stage.show(sceneFor(now), stage.name);
+}
+/** Just the person, before anything is known about them. */
+function drawAlone(login, picture, name) {
+  if (inOrbit()) return picture ? paint((size) => ringScene({ centre: centre(), people: [], ...size }), name) : paint(ghostScene, name, 'spin');
+  stage.show({ nodes: [{ id: 'me', kind: 'person', hub: true, label: login, avatar: picture, r: 25, push: 7, rank: -100 }], links: [] }, name);
+}
 
 // ---------- Address bar ----------
 
@@ -96,8 +144,10 @@ function go(to, focus = 'heading') {
 async function route(saved, stay = saved) {
   const before = { ...view };
   Object.assign(view, { tab: 'overview', repo: null, person: null }, readAddress(), { all: saved?.all ?? false, follow: stay?.follow ?? 'all', where: stay?.where ?? 'all' });
+  clearInterval(demoTimer);
   setStatus('');
   document.body.dataset.page = view.user ? 'user' : 'home';
+  claim(view.user?.toLowerCase() ?? 'home');
   if (!view.user) {
     d = null;
     document.body.dataset.state = '';
@@ -161,8 +211,9 @@ async function load(user) {
   document.title = `${user} · Git Graphs`;
   $('find').elements.user.value = user;
   $('identity').replaceChildren();
+  document.body.dataset.state = ''; // after an error the graph is hidden, and it can't be drawn while it is
   stage.hold(null);
-  stage.show({ nodes: [{ id: 'me', kind: 'person', hub: true, label: user, r: 25, push: 7, rank: -100 }], links: [] }, `new ${user}`);
+  drawAlone(user, null, `new ${user}`);
   setStatus(`Finding ${user}`);
   announce(`Finding ${user} on GitHub`);
   const rest = Promise.all([readPart(data, 'social'), readPart(data, 'forks')]); // slow for popular accounts, so they start right away
@@ -172,6 +223,7 @@ async function load(user) {
     recent.set(user.toLowerCase(), data);
     if (recent.size > 8) recent.delete(recent.keys().next().value);
     redraw(data);
+    if (data === d && !data.profile.projects.length) setStatus('Reading follows and forks');
     await Promise.all([scanProjects(data), rest]);
     await checkTop(data);
   } catch (e) {
@@ -412,13 +464,16 @@ function render() {
     h('p', {}, repo ? `Committers to ${repo}` : `@${profile.login}, on GitHub since ${profile.since}`));
   const show = { overview: showOverview, commits: showCommits, forks: showForks, follows: showFollows, stars: showStars, projects: showProjects };
   if (repo) showRepo(); else if (d.busy && tab !== 'projects' && !view.person) showLoading(); else show[tab]();
+  refit();
 }
 
 const me = () => ({ login: d.profile.login, avatar: avatar(d.profile.id, 240) });
 const key = (...items) => items.map(([style, label]) => h('span', { class: 'key' }, h('i', { class: `dot ${style}` }), label));
-const REPO_KEY = [['square', 'Their own repo'], ['square hollow', 'Someone else’s repo']];
+const centre = () => ({ id: 'centre', kind: 'person', avatar: avatar(d.profile.id, 240) });
+const repoKey = () => (inOrbit() ? [['', 'Their own repo'], ['hollow', 'Someone else’s repo']] : [['square', 'Their own repo'], ['square hollow', 'Someone else’s repo']]);
+const SCORE_KEY = [['', 'Working together'], ['follows', 'Follows'], ['stars', 'Stars'], ['forks', 'Forks']];
 const TIE_KEY = [['line', 'Commits'], ['line forks', 'Forks'], ['line follows', 'Follows'], ['line stars', 'Stars']];
-const dot = (own) => h('i', { class: `dot square ${own ? '' : 'hollow'}` });
+const dot = (own) => h('i', { class: `dot ${inOrbit() ? '' : 'square'} ${own ? '' : 'hollow'}` });
 
 /** A list row. Pointing at it or focusing it lights up the same thing on the graph. */
 function row({ id, lead, title, sub, value, onclick, href }) {
@@ -445,12 +500,19 @@ function showLoading() {
   const { done, all, part } = progress(d);
   const people = profile ? rankPeople(profile, ranked(d)) : [];
   if (all) {
-    // The network itself grows while it is read: waiting projects are faint, and their people appear with them.
+    // The graph itself grows while it is read: waiting projects are faint, and their people appear with them.
     const projects = new Map(profile.projects.map((p) => [p.repo, p]));
     const repos = d.scan.map((repo) => ({ repo, own: projects.get(repo).own, commits: projects.get(repo).commits, waiting: !committersOf(d.committers, repo) }));
     stage.hold(null);
-    stage.show(peopleGraph({ me: me(), people, repos, layers: new Set(['code']), value: (p) => p.commits, sub: (p) => num(p.commits) }), `of ${profile.login}`);
-  }
+    if (inOrbit()) {
+      const scene = {
+        centre: centre(), progress: part,
+        repos: repos.map((r) => ({ repo: r.repo, own: r.own, done: !r.waiting, fresh: news.slice(0, 2).includes(r.repo) })),
+        people: people.slice(0, 9).map((p) => ({ id: `person:${p.login}`, login: p.login, avatar: avatar(p.id, 160), n: p.commits, repos: p.shared.slice(0, 2).map((x) => x.repo) })),
+      };
+      paint((size) => loadingScene({ ...scene, ...size }), 'loading', 'spin');
+    } else stage.show(peopleGraph({ me: me(), people, repos, layers: new Set(['code']), value: (p) => p.commits, sub: (p) => num(p.commits) }), `of ${profile.login}`);
+  } else if (profile) drawAlone(profile.login, me().avatar, `new ${profile.login}`);
   const step = (state, title, text) => h('li', { class: state }, h('i', {}), h('b', {}, title), h('small', {}, text));
   const got = (part, text) => (d[part] ? ['done', text(d[part])] : d.missing.has(part) ? ['', 'No answer'] : ['now', 'Reading']);
   const [social, forks] = [got('social', (x) => plural(x.followers.total, 'follower')), got('forks', (x) => plural(x.total, 'fork'))];
@@ -474,16 +536,29 @@ function showLoading() {
 
 // ---------- People tabs ----------
 
-/** Shared shape of the people tabs: their network, and the strongest 15 listed. */
-function showPeople({ people, graph, words, value, caption, heading, lead, figures, extra, notes, empty }) {
+/**
+ * Shared shape of the people tabs: the graph, and the strongest 15 listed. `orbit` says how those
+ * 15 look around the table, `network` which points and lines to draw for everyone.
+ */
+function showPeople({ people, orbit, network, words, value, heading, lead, figures, extra, notes, empty }) {
   const best = people.slice(0, TOP);
   const chosen = view.person && (people.find((p) => same(p.login, view.person)) ?? everyone().find((p) => same(p.login, view.person)));
-  // Whoever is picked is always drawn, even from far down the list.
-  const at = people.indexOf(chosen);
-  stage.show(graph(at > 100 ? [...people.slice(0, 100), chosen, ...people.slice(100).filter((p) => p !== chosen)] : people), `${view.tab === 'overview' || view.tab === 'commits' ? 'of ' + d.profile.login : view.tab}${view.follow}${view.where}`.replace(/allall$/, ''));
-  if (best.length) $('caption').append(...caption);
-  stage.hold(chosen ? `person:${chosen.login}` : null);
   if (d.busy && !chosen) return showLoading();
+  // Whoever is picked is always drawn, even from far down the list.
+  if (inOrbit()) {
+    const ring = chosen && people.includes(chosen) && !best.includes(chosen) ? [...best.slice(0, TOP - 1), chosen] : best;
+    const scene = {
+      centre: centre(), hubs: orbit.hubs?.(ring) ?? [], spokes: !orbit.hubs, top: orbit.top,
+      people: ring.map((p) => ({ id: `person:${p.login}`, login: p.login, avatar: avatar(p.id, 160), segments: orbit.segments(p), sub: orbit.sub?.(p) })),
+    };
+    paint((size) => ringScene({ ...scene, ...size }), `${d.profile.login} ${view.tab}${view.follow}${view.where}`);
+  } else {
+    const at = people.indexOf(chosen);
+    const all = at > 80 ? [...people.slice(0, 80), chosen, ...people.slice(80).filter((p) => p !== chosen)] : people;
+    stage.show(network.graph(all), `${view.tab === 'overview' || view.tab === 'commits' ? `of ${d.profile.login}` : `${view.tab} of ${d.profile.login}`}${view.follow}${view.where}`.replace(/allall$/, ''));
+  }
+  if (best.length) $('caption').append(...(inOrbit() ? orbit : network).caption);
+  stage.hold(chosen ? `person:${chosen.login}` : null);
   if (chosen) return showPerson(everyone().find((p) => p.login === chosen.login));
   const title = !complete() ? 'This ranking is incomplete' : best.length ? heading : empty[0];
   panel(notice(), h('h2', {}, title),
@@ -532,9 +607,15 @@ function showOverview() {
   const out = leftOut();
   showPeople({
     people: all, value: (p) => p.score.total,
-    words: (p) => (p.commits ? `${plural(p.commits, 'commit')} across ${plural(p.shared.length, 'repo')}` : tieWords(p)), // the lines show the rest
-    graph: (all) => peopleGraph({ me: me(), people: all, repos: reposOf(), layers: new Set(['code', 'forks', 'follows', 'stars']), value: (p) => p.score.total, sub: (p) => String(p.score.total) }),
-    caption: [...key(...TIE_KEY, ...REPO_KEY), 'Larger people have a stronger connection.'],
+    words: (p) => (p.commits ? `${plural(p.commits, 'commit')} across ${plural(p.shared.length, 'repo')}` : tieWords(p)), // the graph shows the rest
+    orbit: {
+      segments: (p) => [{ n: p.score.code, color: 'code' }, { n: p.score.follows, color: 'follows' }, { n: p.score.stars, color: 'stars' }, { n: p.score.forks, color: 'forks' }],
+      caption: [...key(...SCORE_KEY), 'A fuller ring, closer in, is a stronger connection.'],
+    },
+    network: {
+      graph: (all) => peopleGraph({ me: me(), people: all, repos: reposOf(), layers: new Set(['code', 'forks', 'follows', 'stars']), commitsOf: ownCommits(), value: (p) => p.score.total, sub: (p) => String(p.score.total) }),
+      caption: [...key(...TIE_KEY, ...repoKey()), 'Larger people have a stronger connection.'],
+    },
     heading: first && `${first.commits ? out.main : ''}${first.login} is ${login}’s strongest connection`,
     lead: first && `${tieWords(first)}.`,
     figures: [['People', all.length], ['Worked with', all.filter((p) => p.commits).length], ['Mutual follows', mutualCount(all)]],
@@ -552,6 +633,12 @@ function showOverview() {
 const reposOf = (only = () => true) => countedProjects(d.profile, ranked(d)).filter((p) => only(p.own))
   .map((p) => ({ repo: p.repo, own: p.own, commits: commitsBy(d.profile.login, p, committersOf(d.committers, p.repo)) }));
 
+/** How many commits the user has in a project that isn't counted above. Copies say 0. */
+function ownCommits() {
+  const copies = findCopies(d.profile, ranked(d)), projects = new Map(d.profile.projects.map((p) => [p.repo, p]));
+  return (repo) => (projects.has(repo) && !copies.has(repo) ? projects.get(repo).commits : 0);
+}
+
 function showCommits() {
   const { profile } = d;
   const { login } = profile;
@@ -565,10 +652,27 @@ function showCommits() {
   const place = { all: '', own: `, in ${login}’s own repos`, others: ', in other people’s repos' }[where];
   showPeople({
     people, value: (p) => p.commits,
-    graph: (all) => peopleGraph({ me: me(), people: all, repos: reposOf(here), layers: new Set(['code']), value: (p) => p.commits, sub: (p) => num(p.commits) }),
+    orbit: {
+      segments: (p) => [{ n: p.commits, color: 'code' }],
+      hubs: (ring) => {
+        // Three lines a person at most, and only the busiest repos, or the lines hide one another.
+        const mine = new Map(ring.map((p) => [p.login, new Set(p.shared.slice(0, 3).map((s) => s.repo))]));
+        const names = new Map(ring.map((p) => [p.login.toLowerCase(), p.login]));
+        const mains = new Set(ring.map((p) => p.shared[0].repo));
+        const weight = (x) => x.links.reduce((s, l) => s + l.n, 0);
+        return counted.map((p) => ({
+          id: `repo:${p.repo}`, label: repoName(p.repo), color: 'code', hollow: !p.own,
+          links: committersOf(d.committers, p.repo).people.filter(([l]) => mine.get(names.get(l.toLowerCase()))?.has(p.repo)).map(([l, , n]) => ({ id: `person:${names.get(l.toLowerCase())}`, n })),
+        })).filter((x) => x.links.length).sort((a, b) => weight(b) - weight(a)).filter((x, i) => i < 8 || mains.has(x.id.slice(5)));
+      },
+      caption: [...key(...repoKey()), 'A fuller ring means more commits. Lines lead to the main repos they share.'],
+    },
+    network: {
+      graph: (all) => peopleGraph({ me: me(), people: all, repos: reposOf(here), layers: new Set(['code']), value: (p) => p.commits, sub: (p) => num(p.commits) }),
+      caption: [...key(...repoKey()), 'Thicker lines and larger people mean more commits.'],
+    },
     words: (p) => (p.shared.length > 1 ? `across ${p.shared.length} repos` : `in ${repoName(p.shared[0].repo)}`),
     extra: chips({ all: 'All repos', own: 'Their own', others: 'Other people’s' }, where, (k) => refine({ where: k })),
-    caption: [...key(...REPO_KEY), 'Thicker lines and larger people mean more commits.'],
     heading: first && (where === 'own' ? `${first.login} has committed most to ${login}’s own repos` : `${out.main}${first.login} has worked with ${login} most${place}`),
     lead: first && `${plural(first.commits, 'commit')} across ${plural(first.shared.length, 'repo')} they share.`,
     figures: [['People', people.length], ['Commits', people.reduce((s, p) => s + p.commits, 0)], ['Shared repos', new Set(people.flatMap((p) => p.shared.map((s) => s.repo))).size]],
@@ -586,9 +690,19 @@ function showForks() {
   const repos = [...new Set(people.flatMap((p) => p.forked))].map((repo) => ({ repo, own: true, commits: people.filter((p) => p.forked.includes(repo)).length, color: 'soft' }));
   showPeople({
     people, value: (p) => p.forked.length,
-    graph: (all) => peopleGraph({ me: me(), people: all, repos, layers: new Set(['forks']), value: (p) => p.forked.length, sub: (p) => plural(p.forked.length, 'fork') }),
+    orbit: {
+      segments: (p) => [{ n: p.forked.length, color: 'forks' }],
+      hubs: (ring) => [...new Set(ring.flatMap((p) => p.forked))].slice(0, 8).map((repo) => ({
+        id: `repo:${repo}`, label: repoName(repo), color: 'forks', hollow: false,
+        links: ring.filter((p) => p.forked.includes(repo)).map((p) => ({ id: `person:${p.login}`, n: 1 })),
+      })),
+      caption: [...key(['forks', 'Forked repos']), 'A fuller ring means they forked more repos. Lines lead to what they forked.'],
+    },
+    network: {
+      graph: (all) => peopleGraph({ me: me(), people: all, repos, layers: new Set(['forks']), value: (p) => p.forked.length, sub: (p) => plural(p.forked.length, 'fork') }),
+      caption: [...key(['line forks', 'Forked'], ['square', 'Their own repo']), 'Every point is someone with their own copy.'],
+    },
     words: (p) => (p.forked.length > 1 ? `${repoName(p.forked[0])} and ${p.forked.length - 1} more` : repoName(p.forked[0])),
-    caption: [...key(['line forks', 'Forked'], ['square', 'Their own repo']), 'Every point is someone with their own copy.'],
     heading: first && (people.length === 1 ? `${first.login} has forked ${login}’s work` : first.forked.length > 1 ? `${first.login} has forked ${login}’s repos most` : `${forks?.all ? '' : 'At least '}${plural(people.length, 'person has', 'people have')} forked ${login}’s repos`),
     lead: 'Anyone who also works with them comes first among equals.',
     figures: forks ? [['Forks', forks.total], ['People', forks.all ? people.length : `${num(people.length)}+`], ['Repos forked', new Set(forks.forks.map(([r]) => r)).size]] : [],
@@ -615,8 +729,16 @@ function showFollows() {
     !social.following.all && `${num(social.following.people.length)} of ${num(social.following.total)} followed accounts`].filter(Boolean);
   showPeople({
     people, value: () => '', words: (p) => capital(followWords(p)) + (p.theyFollow === null || p.userFollows === null ? ', other direction not checked' : ''),
-    graph: (all) => followGraph({ me: me(), people: all, repos: reposOf() }),
-    caption: [...key(['line follows', 'Follow each other'], ['line follows dashed', 'One way only'], ['line soft', 'Commit to the same repo']), 'Larger people have a stronger connection overall.'],
+    orbit: {
+      top: 2,
+      segments: (p) => [{ n: Number(p.theyFollow === true), color: 'follows' }, { n: Number(p.userFollows === true), color: 'follows' }],
+      sub: (p) => (p.theyFollow && p.userFollows ? 'Mutual' : p.userFollows ? 'Following' : 'Follower'),
+      caption: [...key(['follows', 'Follows']), 'A full ring means they follow each other. Half a ring means one way.'],
+    },
+    network: {
+      graph: (all) => followGraph({ me: me(), people: all, repos: reposOf() }),
+      caption: [...key(['line follows', 'Follow each other'], ['line follows dashed', 'One way only'], ...(people.some((p) => p.theyFollow === null || p.userFollows === null) ? [['line follows dotted', 'Other way not checked']] : []), ['line soft', 'Commit to the same repo']), 'Larger people have a stronger connection overall.'],
+    },
     heading: follow !== 'all' ? `${names[follow]}: ${follow === 'mutual' ? mutual : num(social?.[follow]?.total ?? 0)}`
       : d.checking && !n ? 'Checking who follows back'
       : n ? `${login} and ${mutual.endsWith('+') ? 'at least ' : ''}${plural(n, 'person', 'people')} follow each other` : `No mutual follows found for ${login}`,
@@ -624,7 +746,7 @@ function showFollows() {
     figures: social ? [['Followers', social.followers.total], ['Following', social.following.total], ['Mutual', mutual]] : [],
     extra: social && chips(names, follow, (k) => refine({ follow: k })),
     empty: follow === 'all' ? ['No follows yet', `${login} doesn’t follow anyone, and nobody follows them yet.`] : follow === 'mutual' && mutual.endsWith('+') ? [d.checking ? 'Checking who follows back' : 'None found so far', 'Not every follow could be checked.'] : ['Nobody here', `${login} has nobody in this group.`],
-    notes: cut?.length > 0 && h('p', { class: 'note' }, `Read ${listed(cut)}.${people.length && !d.profile.direct ? ' The people shown here were then checked one by one.' : ''}`),
+    notes: cut?.length > 0 && h('p', { class: 'note' }, `Read ${listed(cut)}.${people.length && !d.profile.direct ? ' The people listed here were then checked one by one.' : ''}`),
   });
 }
 
@@ -635,9 +757,9 @@ function showStars() {
   const part = social && !social.stars.all;
   showPeople({
     people, value: (p) => p.starred.length,
-    graph: (all) => starGraph({ me: me(), people: all }),
+    orbit: { segments: (p) => [{ n: p.starred.length, color: 'stars' }], caption: [...key(['stars', 'Repos starred']), `A fuller ring means ${login} starred more of their repos.`] },
+    network: { graph: (all) => starGraph({ me: me(), people: all }), caption: [...key(['square hollow stars', 'Starred repo']), 'Each starred repo leads to the person who owns it.'] },
     words: (p) => (p.starred.length > 1 ? `${repoName(p.starred[0])} and ${p.starred.length - 1} more` : repoName(p.starred[0])),
-    caption: [...key(['square hollow stars', 'Starred repo']), 'Each starred repo leads to the person who owns it.'],
     heading: first && (people[1]?.starred.length === first.starred.length ? `${login} has ${part ? 'lately ' : ''}starred work by ${plural(people.length, 'person', 'people')}` : `${login} has ${part ? 'lately ' : ''}starred ${first.login}’s work most`),
     lead: first && (people[1]?.starred.length === first.starred.length ? `At most ${plural(first.starred.length, 'repo')} each.` : `${plural(first.starred.length, 'repo')} starred.`),
     figures: social ? [['Stars given', social.stars.total ?? `${num(social.stars.read)}+`], ['People', people.length], ['Their repos', people.reduce((s, p) => s + p.starred.length, 0)]] : [],
@@ -681,7 +803,7 @@ function showProjects() {
   const { login } = profile;
   stage.hold(null);
   if (!profile.projects.length) {
-    stage.show({ nodes: [{ id: 'me', kind: 'person', hub: true, label: login, avatar: me().avatar, r: 25, push: 7, rank: -100 }], links: [] }, 'projects');
+    drawAlone(login, me().avatar, `projects of ${login}`);
     return panel(notice(), h('h2', {}, 'No projects to show'), h('p', {}, profile.missingYears.length ? 'Nothing could be read yet.' : `GitHub lists no public work for ${login}. Forks are left out, and private work never appears here.`));
   }
   const copies = findCopies(profile, ranked(d));
@@ -691,8 +813,9 @@ function showProjects() {
   const real = all.filter((p) => !copies.has(p.repo));
   const drawn = real.slice(0, DRAWN);
   const [top] = real, away = real.find((p) => !p.own && p.commits);
-  stage.show(projectGraph({ me: me(), projects: drawn, committers: d.committers }), 'projects');
-  $('caption').append(...key(...REPO_KEY, ['line soft', 'Same people commit']), 'Larger means more commits.');
+  if (inOrbit()) paint((size) => orbitScene({ centre: centre(), projects: drawn, ...size }), `projects of ${login}`);
+  else stage.show(projectGraph({ me: me(), projects: drawn, committers: d.committers }), `projects of ${login}`);
+  $('caption').append(...key(...repoKey(), ...(inOrbit() ? [] : [['line soft', 'Same people commit']])), inOrbit() ? 'Bigger means more commits. Newest work is closest in.' : 'Larger means more commits.');
   const { ownRepos, fullYears } = profile;
   const notes = [
     all.length > drawn.length && `The graph draws ${drawn.length} of them.`,
@@ -726,12 +849,18 @@ function showRepo() {
   const place = placeOf(login, c);
   const failed = !c && d.failed.has(repo.toLowerCase()) && !d.asking.has(repo.toLowerCase());
   stage.hold(null);
-  stage.show(repoGraph({
+  if (inOrbit()) {
+    const scene = {
+      centre: { id: `repo:${name}`, kind: 'project', color: 'code', hollow: !same(repo.split('/')[0], login), label: repoName(name), sub: p?.language ?? '', fixed: true },
+      people: top.map((x) => ({ id: `person:${x.login}`, login: x.login, avatar: avatar(x.id, 160), you: same(x.login, login), segments: [{ n: x.commits, color: 'code' }] })),
+    };
+    paint((size) => ringScene({ ...scene, ...size }), `repo ${repo}`);
+  } else stage.show(repoGraph({
     repo: name, own: same(repo.split('/')[0], login), login,
     people: (c?.people ?? []).map(([who, id, commits]) => ({ login: who, id, commits })),
     others: countedProjects(profile, ranked(d)).filter((x) => !same(x.repo, repo)).map((x) => ({ ...x, people: committersOf(d.committers, x.repo).people })),
   }), `repo ${repo}`);
-  if (top.length) $('caption').append(...key(['line', 'Commits here'], ['line soft', 'Another repo they share']), 'Larger means more commits. ', place && place <= 100 ? `${login} is ringed.` : '');
+  if (top.length) $('caption').append(...(inOrbit() ? ['A fuller ring means more commits. '] : [...key(['line', 'Commits here'], ['line soft', 'Another repo they share']), 'Larger means more commits. ']), place && place <= (inOrbit() ? TOP : 100) ? `${login} is ringed.` : '');
 
   const total = c?.people.reduce((s, x) => s + x[2], 0);
   const note = failed ? 'GitHub didn’t return the committers for this repo.'
@@ -773,7 +902,10 @@ function markRow(id) {
 
 /** Something on the graph was clicked. */
 function pick(id) {
-  if (id === 'me') { if (!d) go({ user: demoData.user }); else if (view.person) closePerson(); return; }
+  if (id === 'me' || id === 'centre') { // the person in the middle
+    if (d) { if (view.person) closePerson(); } else if (demoUser) go({ user: demoUser });
+    return;
+  }
   const at = id?.indexOf(':') ?? -1;
   const kind = id?.slice(0, at), name = id?.slice(at + 1);
   if (!d) { if (kind === 'person') go({ user: name }); return; } // the home page's sample graph
@@ -822,45 +954,96 @@ $('theme').addEventListener('click', () => {
   const next = document.documentElement.dataset.theme === 'day' ? 'night' : 'day';
   document.documentElement.dataset.theme = next;
   try { localStorage.setItem('theme', next); } catch {}
-  labelTheme(); stage.readColors();
+  labelTheme(); for (const s of Object.values(stages)) s.readColors();
 });
 
 $('save').addEventListener('click', async () => {
   const { login } = d.profile, { repo, tab } = view;
   const titles = { overview: [`${login}’s strongest connections`, 'Commits, follows, stars and forks combined'], commits: [`Who ${login} works with`, 'By number of commits'],
-    follows: [`${login}’s follows`, 'Solid lines are mutual'], forks: [`Who forked ${login}’s repos`, 'By number of repos'], stars: [`Whose work ${login} stars`, 'By number of repos'], projects: [`What ${login} works on`, 'By number of commits'] };
+    follows: [`${login}’s follows`, inOrbit() ? 'A full ring is mutual' : 'Solid lines are mutual'], forks: [`Who forked ${login}’s repos`, 'By number of repos'], stars: [`Whose work ${login} stars`, 'By number of repos'], projects: [`What ${login} works on`, 'By number of commits'] };
   const [title, all] = repo ? [`Who commits to ${repo}`, 'By number of commits'] : titles[tab];
   // A filtered graph says so, or it would pass for the whole one.
   const only = repo ? '' : tab === 'commits' ? { own: 'their own repos only', others: 'other people’s repos only' }[view.where] : tab === 'follows' ? { mutual: 'mutual follows only', following: 'people they follow only', followers: 'followers only' }[view.follow] : '';
   const sub = only ? `${all}, ${only}` : all;
   const keys = [...$('caption').querySelectorAll('.key')].map((k) => {
     const has = (c) => k.firstChild.classList.contains(c);
-    return { text: k.textContent, color: ['follows', 'stars', 'forks', 'soft'].find(has) ?? 'code', square: has('square'), hollow: has('hollow'), dashed: has('dashed') };
+    return { text: k.textContent, color: ['follows', 'stars', 'forks', 'soft'].find(has) ?? 'code', square: has('square'), hollow: has('hollow'), dashed: has('dashed'), dotted: has('dotted') };
   });
-  const blob = await stage.export(title, !d.busy && complete() ? sub : `${sub}. Incomplete: some data couldn’t be read`, keys, location.host);
+  const blob = await stage.export(...(inOrbit() ? [sceneFor] : []), title, !d.busy && complete() ? sub : `${sub}. Incomplete: some data couldn’t be read`, keys, location.host);
   const a = h('a', { href: URL.createObjectURL(blob), download: `git-graphs-${(repo ?? `${login}-${tab}${only ? `-${tab === 'commits' ? view.where : view.follow}` : ''}`).replace('/', '-')}.png` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 });
 
-// ---------- Home page: one real network, saved in demo.json ----------
+// ---------- Home page: real examples, saved in demo.json and demo-network.json ----------
 
-let demoData = null;
+const examples = {};
+let demoTimer = 0, demoAt = 0, demoUser = null;
 async function demo() {
-  demoData ??= await fetch('/demo.json').then((r) => r.json()).catch(() => null);
-  if (!demoData || document.body.dataset.page !== 'home') return;
-  $('caption').replaceChildren(...key(...TIE_KEY), `${demoData.user}’s network, as of ${demoData.date}`);
-  stage.show(demoData, 'demo');
+  const kind = look, file = kind === 'orbit' ? '/demo.json' : '/demo-network.json';
+  clearInterval(demoTimer);
+  if (!examples[kind]) { // an empty stage until the example is here
+    demoUser = null;
+    $('caption').replaceChildren();
+    if (inOrbit()) paint(ghostScene, 'waiting'); else stage.show({ nodes: [], links: [] }, 'waiting');
+  }
+  examples[kind] ??= await fetch(file).then((r) => r.json()).catch(() => null);
+  if (!examples[kind] || document.body.dataset.page !== 'home' || kind !== look) return;
+  drawDemo();
+  clearInterval(demoTimer);
+  // Hold still while someone is pointing at it, so nothing moves out from under them.
+  if (inOrbit() && !stage.still.matches) demoTimer = setInterval(() => { if (!document.hidden && !stage.hot && !$('table').matches(':hover')) { demoAt++; drawDemo(); } }, 7000);
+}
+function drawDemo() {
+  const data = examples[look];
+  if (!data) return;
+  if (!inOrbit()) {
+    demoUser = data.user;
+    $('caption').replaceChildren(...key(...TIE_KEY), `${data.user}’s network, as of ${data.date}`);
+    stage.show(data, 'demo');
+    stage.hold(null);
+    return refit();
+  }
+  const s = data.scenes[demoAt % data.scenes.length];
+  demoUser = s.user;
+  const colors = s.user ? ['code', 'follows', 'stars', 'forks'] : ['code'];
+  const scene = {
+    centre: s.user ? { id: 'centre', kind: 'person', avatar: avatar(s.id, 240) } : { id: `repo:${s.repo}`, kind: 'project', color: 'code', label: repoName(s.repo), sub: s.language, fixed: true },
+    spokes: !!s.user,
+    people: s.people.map(([login, id, ...points]) => ({ id: `person:${login}`, login, avatar: avatar(id, 160), segments: points.map((n, i) => ({ n, color: colors[i] })) })),
+  };
+  paint((size) => ringScene({ ...scene, ...size }), 'demo', 'sway');
+  stage.hold(null);
+  $('caption').replaceChildren(...(s.user ? [...key(...SCORE_KEY), `${s.user}’s strongest connections, as of ${data.date}`] : [`The top ${s.people.length} committers to ${s.repo}, as of ${data.date}`]));
+  refit();
 }
 
+/** Draws whatever the page is showing once more, for a new size or a new look. */
+function redrawStage() {
+  if (!d) drawDemo(); else if (d.profile) render(); else drawAlone(d.user, null, `new ${d.user}`);
+}
+$('look').addEventListener('click', (e) => {
+  const next = e.target.closest('button')?.dataset.look;
+  if (!next || next === look) return;
+  try { localStorage.setItem('look', next); } catch {}
+  stage.hover(null);
+  setLook(next);
+  if (d) redrawStage(); else demo();
+});
+
+const plot = $('canvas').parentElement; // always there, whichever graph is showing
 let resizing = 0;
 new ResizeObserver(() => {
   cancelAnimationFrame(resizing);
-  resizing = requestAnimationFrame(() => { stage.size(); });
-}).observe($('canvas'));
+  resizing = requestAnimationFrame(() => {
+    if (!plot.clientWidth) return; // hidden
+    if (inOrbit()) redrawStage(); else stage.size();
+  });
+}).observe(plot);
 
 labelTheme();
-document.fonts?.load('600 14px Archivo').then(() => stage.forgetWidths());
+document.fonts?.load('600 14px Archivo').then(() => { for (const s of Object.values(stages)) s.forgetWidths(); });
+$('reset').addEventListener('click', () => { if (view.person) closePerson(); stage.goHome(); });
 $('zoom').addEventListener('click', (e) => {
   const by = e.target.closest('button')?.dataset.zoom;
   if (by === 'fit') { if (view.person) closePerson(); stage.goHome(); } else if (by) stage.zoom(Number(by));

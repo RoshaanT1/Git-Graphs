@@ -4,18 +4,26 @@ See who any GitHub user builds with. Type a username and get their collaboration
 
 **[Open Git Graphs](https://gitgraphs.vercel.app)**
 
-![The network around antfu: people, the repos they share, and lines for commits, forks, follows and stars](docs/overview.png)
+![antfu's 15 strongest connections around a table, each with a ring for commits, follows, stars and forks](docs/overview.png)
 
 - **Overview:** the 15 strongest connections, with everything below added up into one score.
 - **Commits:** who has the most commits in the repos they share, and which repos those are. Filter it to the user's own repos or to other people's.
 - **Forks:** who made their own copy of the user's repos.
 - **Follows:** mutual follows, following and followers.
 - **Stars:** whose repos the user has starred most.
-- **Projects:** every public project the user owns or has committed to, linked where the same people commit. Open one to see its top 15 committers.
+- **Projects:** every public project the user owns or has committed to, from the biggest to the smallest. Open one to see its top 15 committers.
 
-Circles are people and squares are repos. A line's colour says what kind of tie it is, and its thickness how strong. Teams end up next to each other because the repos they share pull them together. Hover to trace someone's connections, drag points around, scroll to zoom, or pick anyone to see what ties them together and jump to their own graph. Every tab has its own link and can be saved as a PNG. While a graph loads, you watch the network grow as each project is read.
+Every tab has its own link and can be saved as a PNG.
 
-![Who antfu works with, clustered around the repos they share](docs/commits.png)
+## Two ways to look at it
+
+**Orbit**, the default, seats the 15 strongest people around a table. The strongest stands at the front, closest in, and the ring around each portrait shows what their score is made of. Drag to turn it.
+
+**Network** draws up to 160 people and the repos between them. Circles are people and squares are repos. A line's colour says what kind of tie it is, and its thickness how strong. Teams end up next to each other because the repos they share pull them together. Drag points around, scroll to zoom, and hover to trace someone's connections.
+
+![The network around antfu: people, the repos they share, and lines for commits, forks, follows and stars](docs/network.png)
+
+Switch at the top right of the graph. The site remembers your choice. In both, pick anyone to see what ties them together and jump to their own graph, and watch the graph being built while it loads.
 
 ## The score
 
@@ -78,11 +86,23 @@ If you don't want to appear on the site, [open an issue](https://github.com/Rosh
 - `api/` and `lib/github.js`: the serverless functions and all their GitHub access
 - `public/direct.js`: the browser's own route to GitHub, for when the server can't answer
 - `public/data.js`: ranking, scoring and copy detection
-- `public/graph.js`: which points and lines each view draws
-- `public/force.js`: the physics that lays them out, without a library
-- `public/stage.js`: drawing, names, zooming, dragging and saving
 - `public/app.js`: pages, panel and loading
 - `dev.js`: local server that stands in for Vercel
+
+The network view:
+
+- `public/graph.js`: which points and lines each view draws
+- `public/force.js`: the physics that lays them out, without a library
+- `public/network.js`: drawing, names, zooming, dragging and saving
+
+The orbit view:
+
+- `public/layout.js`: where everything stands on the table, for each tab
+- `public/camera.js`: perspective, fitting the stage, and springs
+- `public/labels.js`: finds room for every label so none overlap
+- `public/table.js`: animation, turning, picking and saving
+- `public/painter-gl.js`: light, shadows and focus, in WebGL2 without a library
+- `public/painter-2d.js`: the same picture on a plain canvas, for browsers without WebGL2
 
 ## Licence
 

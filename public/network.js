@@ -7,7 +7,7 @@ const FONT = 'Archivo, system-ui, sans-serif';
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const ZOOM = [0.12, 5];
 
-export class Stage {
+export class Network {
   /** avoid() lists the page elements lying over the stage, which names must leave alone. */
   constructor(canvas, { onHover, onPick, avoid }) {
     this.canvas = canvas;
@@ -68,12 +68,20 @@ export class Stage {
     for (const id of this.seen.keys()) if (!keep.has(id)) this.seen.delete(id);
     this.links = links.filter((l) => keep.has(l.a) && keep.has(l.b));
     this.near = new Map();
-    for (const l of this.links) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) { if (!this.near.has(p)) this.near.set(p, new Map()); this.near.get(p).set(q, Math.max(l.n ?? 0, this.near.get(p).get(q) ?? 0)); }
+    for (const l of this.links) for (const [p, q] of [[l.a, l.b], [l.b, l.a]]) { const n = l.color === 'code' || l.color === 'soft' ? l.n ?? 0 : 0; // only commits are shown as a count
+      if (!this.near.has(p)) this.near.set(p, new Map()); this.near.get(p).set(q, Math.max(n, this.near.get(p).get(q) ?? 0)); }
     if (this.hot && !keep.has(this.hot)) this.hot = null;
     if (this.held && !keep.has(this.held)) this.held = null;
     if (turned) { this.name = name; this.free = false; if (!first) this.force.heat = Math.max(this.force.heat, 0.7); }
     if (this.still.matches) { for (let i = 0; i < 320 && this.force.step(); i++); this.snap(); } else if (first) { for (let i = 0; i < 12; i++) this.force.step(); this.snap(); }
     this.wake();
+  }
+
+  /** Forgets everything, so nothing of one person can show up on another's page. */
+  clear() {
+    cancelAnimationFrame(this.raf);
+    Object.assign(this, { raf: 0, force: new Force(), seen: new Map(), links: [], near: new Map(), names: [], hot: null, held: null, name: null, free: false, cam: { x: 0, y: 0, k: 1 } });
+    this.w = 0; // measured again when it is next shown
   }
 
   hover(id) { this.hot = this.seen.has(id) ? id : null; this.wake(); }
@@ -311,7 +319,7 @@ export class Stage {
       ctx.globalAlpha = alpha * shown;
       ctx.strokeStyle = c[l.color];
       ctx.lineWidth = (l.w + extra) * clamp(s, 0.6, 1.5);
-      ctx.setLineDash(l.dashed ? [4, 4] : []);
+      ctx.setLineDash(l.dashed ? [4, 4] : l.dotted ? [1.5, 5] : []);
       ctx.beginPath(); ctx.moveTo(p.x, p.y);
       if (l.bend) ctx.quadraticCurveTo((p.x + q.x) / 2 - (q.y - p.y) * 0.12 * l.bend, (p.y + q.y) / 2 + (q.x - p.x) * 0.12 * l.bend, q.x, q.y); else ctx.lineTo(q.x, q.y);
       ctx.stroke();
@@ -390,18 +398,20 @@ export class Stage {
   /** The whole network as a PNG, always the same size. keys explain the colours, site says where it came from. */
   async export(title, sub, keys, site) {
     const w = 1600, h = 940, top = 92, foot = 56, scale = 2;
-    await Promise.race([Promise.all([...this.seen.values()].filter((v) => v.t.avatar && (v.t.face || v.t.hub)).map((v) => { this.image(v.t.avatar); return [...this.images.values()].at(-1).done; }).concat([...this.images.values()].map((i) => i.done))), new Promise((r) => setTimeout(r, 5000))]);
+    // What is on screen now is what gets saved, even if the page moves on while pictures load.
+    const now = { force: Object.assign(new Force(), { nodes: this.force.nodes.map((n) => ({ ...n })) }), links: this.links, near: this.near, seen: new Map([...this.seen].map(([id, v]) => [id, { ...v }])) };
+    await Promise.race([Promise.all([...now.seen.values()].filter((v) => v.t.avatar && (v.t.face || v.t.hub)).map((v) => { this.image(v.t.avatar); return [...this.images.values()].at(-1).done; }).concat([...this.images.values()].map((i) => i.done))), new Promise((r) => setTimeout(r, 5000))]);
     const el = document.createElement('canvas');
     el.width = w * scale; el.height = (h + top + foot) * scale;
     const ctx = el.getContext('2d');
     ctx.scale(scale, scale);
     ctx.fillStyle = this.c.ground; ctx.fillRect(0, 0, w, h + top + foot);
     // Borrow the stage for one frame that is never shown, then put everything back.
-    const mine = { w: this.w, h: this.h, cam: this.cam, hot: this.hot, held: this.held, keep: this.keep, names: this.names, seen: this.seen };
+    const mine = { w: this.w, h: this.h, cam: this.cam, hot: this.hot, held: this.held, keep: this.keep, names: this.names, seen: this.seen, force: this.force, links: this.links, near: this.near };
     const sheet = document.createElement('canvas');
     sheet.width = w * scale; sheet.height = h * scale;
     try {
-      Object.assign(this, { w, h, hot: null, held: null, keep: [], seen: new Map([...this.seen].map(([id, v]) => [id, { ...v, r: v.t.r, alpha: 1, dim: 0, tag: 1, ping: 0, photo: v.t.avatar && this.image(v.t.avatar) && (v.t.face || v.t.hub) ? 1 : v.photo }])) });
+      Object.assign(this, now, { w, h, hot: null, held: null, keep: [], seen: new Map([...now.seen].map(([id, v]) => [id, { ...v, r: v.t.r, alpha: 1, dim: 0, tag: 1, ping: 0, photo: v.t.avatar && this.image(v.t.avatar) && (v.t.face || v.t.hub) ? 1 : v.photo }])) });
       this.snap();
       this.nameThem(null);
       this.draw(sheet.getContext('2d'), scale);
@@ -417,7 +427,7 @@ export class Stage {
     const base = h + top + foot - 26;
     let x = 32;
     for (const k of keys) {
-      ctx.strokeStyle = ctx.fillStyle = this.c[k.color]; ctx.lineWidth = k.square ? 2 : 3; ctx.beginPath(); ctx.setLineDash(k.dashed ? [5, 4] : []);
+      ctx.strokeStyle = ctx.fillStyle = this.c[k.color]; ctx.lineWidth = k.square ? 2 : 3; ctx.beginPath(); ctx.setLineDash(k.dashed ? [5, 4] : k.dotted ? [2, 4] : []);
       if (k.square) { ctx.roundRect(x + 4, base - 11, 12, 12, 3); if (!k.hollow) ctx.fill(); } else { ctx.moveTo(x, base - 5); ctx.lineTo(x + 20, base - 5); }
       ctx.stroke(); ctx.setLineDash([]);
       x += 28 + text(k.text, x + 28, base, '500 16px', this.c.ink) + 24;
