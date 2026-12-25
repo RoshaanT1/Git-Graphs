@@ -1,0 +1,19 @@
+{
+  "name": "git-graphs",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node dev.js",
+    "test": "node --test"
+  },
+  "description": "See who any GitHub user builds with",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/RoshaanT1/Git-Graphs.git"
+  }
+}
