@@ -1,5 +1,5 @@
 // The physics that lays a network out: things that are linked pull together, everything else
-// pushes apart, and nothing may overlap. Pure, repeatable and small enough to read.
+// pushes apart, and nothing may overlap. Pure and repeatable.
 
 /** A steady number between 0 and 1 for a name, so the same graph always starts the same way. */
 export function hash(s) {

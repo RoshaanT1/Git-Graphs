@@ -175,7 +175,7 @@ async function route(saved, stay = saved) {
 
 /** Codes that mean the answer itself is no, so asking again elsewhere would not help. */
 const FINAL = ['not_found', 'hidden', 'bad_request'];
-let serverRests = 0; // until when to leave this site's server alone
+let serverRests = 0; // the server is skipped until this time
 
 /** Asks this site's server and, whenever that fails, GitHub itself from the visitor's browser. */
 async function get(path) {
@@ -364,7 +364,7 @@ async function retry() {
   finish(data);
 }
 
-// ---------- Words that must stay true ----------
+// ---------- Notices ----------
 
 /** Only the scanned projects count towards rankings, so opening another one never changes them. */
 const ranked = (data) => Object.fromEntries(data.scan.map((r) => [r.toLowerCase(), committersOf(data.committers, r)]).filter(([, c]) => c));
@@ -428,7 +428,7 @@ function panel(...kids) {
   (want !== 'heading' && el.querySelector(`[data-key="${CSS.escape(want)}"]`) || heading)?.focus({ preventScroll: true });
 }
 
-/** The small message over the graph, with an optional progress line. For the eye only. */
+/** The small message over the graph, with an optional progress line. */
 function setStatus(text, progress = 0) {
   $('status').textContent = text;
   $('status').style.setProperty('--p', progress);
@@ -449,7 +449,7 @@ function render() {
   const { repo, tab } = view;
   document.body.dataset.state = error ? 'error' : '';
   $('views').hidden = !profile;
-  $('save').hidden = !profile || d.busy; // a half-read graph would be saved under the wrong name
+  $('save').hidden = !profile || d.busy; // available once everything has been read
   $('views').style.setProperty('--at', VIEWS.indexOf(tab));
   for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === tab));
   $('caption').replaceChildren();
@@ -588,7 +588,7 @@ const mutualCount = (people) => {
   return maybe || (d.social && !d.social.followers.all && !d.social.following.all) ? `${num(n)}+` : num(n);
 };
 
-/** Why nobody is ranked: the honest reason, not just "nobody". */
+/** Explains why nobody is ranked. */
 function nobody() {
   const { login, projects } = d.profile;
   const lists = projects.map((p) => committersOf(d.committers, p.repo)).filter(Boolean);

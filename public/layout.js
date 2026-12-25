@@ -62,7 +62,7 @@ export function ringScene({ centre, people, hubs = [], spokes = false, top = 0, 
     return { a: angle(i), d: rim * (1 - (1 - closest) * t), r: size * (0.86 + 0.36 * t) };
   });
   let spots = stood();
-  // Nobody may touch anybody, seen from the front, and barely from any other side.
+  // Portraits never overlap seen from the front, and only slightly from other sides.
   const crowded = () => Array.from({ length: 16 }, (_, k) => k).some((k) => {
     const on = [middle, ...spots.map((s) => ({ ...s, r: s.r * RING }))].map((s) => seen(view, s, (k * TAU) / 16));
     return on.some((p, i) => on.some((q, j) => j < i && gap(p, q) < (k ? -3 : 7)));

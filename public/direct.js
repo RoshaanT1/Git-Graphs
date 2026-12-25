@@ -1,4 +1,4 @@
-// Plan B. When this site's server can't answer, the visitor's own browser asks GitHub's public
+// When this site's server can't answer, the visitor's own browser asks GitHub's public
 // API instead. Every visitor has a small allowance of their own (60 requests an hour), so this
 // reads less than the server does. The answers have the same shape as the server's.
 

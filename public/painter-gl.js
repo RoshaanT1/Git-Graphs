@@ -47,7 +47,7 @@ uniform vec2 arcs[4]; uniform vec3 arcTint[4]; uniform int arcCount;
 uniform sampler2D pic;
 
 const float TAU = 6.2831853;
-const vec3 LIGHT = normalize(vec3(-0.45, -0.75, 0.62)); // above the viewer's left shoulder
+const vec3 LIGHT = normalize(vec3(-0.45, -0.75, 0.62)); // from the upper left
 
 float inside(float d, float radius, float soft) { return clamp((radius - d) / soft + 0.5, 0.0, 1.0); }
 void over(inout vec4 under, vec3 c, float a) {
@@ -217,7 +217,7 @@ export function createPainter(canvas) {
   }
 
   setUp();
-  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()); // lets the browser give it back
+  canvas.addEventListener('webglcontextlost', (e) => e.preventDefault()); // allows the context to be restored
   canvas.addEventListener('webglcontextrestored', setUp);
 
   return {

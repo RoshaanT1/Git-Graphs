@@ -185,7 +185,7 @@ export class Table {
       if (e.button || !this.cam) return;
       this.swallow = false; // a touch drag ends without a click
       drag = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch', moved: false, t: e.timeStamp, vx: 0, vy: 0 };
-      this.cam.yaw.u = this.cam.pitch.u = 0; // a finger on the table stops it
+      this.cam.yaw.u = this.cam.pitch.u = 0; // pressing stops the motion
       if (this.turned) { this.toYaw = this.toPitch = null; }
     });
     el.addEventListener('pointermove', (e) => {
@@ -573,7 +573,7 @@ export class Table {
     ctx.scale(scale, scale);
     ctx.fillStyle = this.css.ground; ctx.fillRect(0, 0, w, h + top + foot);
 
-    // Set the table for the photo, then put everything back. No frame is shown in between.
+    // Draw one frame for the picture, then restore everything. It is never shown.
     const { nodes, links, rings, fade, cam, home, hot, held, name, turned, toYaw, toPitch, keep, still, idle, seen, items, placed, view, raf, dragging } = this;
     const mine = { nodes, links, rings, fade, cam, home, hot, held, name, turned, toYaw, toPitch, keep, still, idle, seen, items, placed, view, raf, dragging, w: this.w, h: this.h, dpr: this.dpr };
     Object.assign(this, { nodes: new Map(), links: [], rings: [], fade: null, cam: null, hot: null, held: null, name: null, turned: false, keep: [], placed: null, idle: null, dragging: false, still: { matches: true }, raf: -1, w, h, dpr: scale });
@@ -582,7 +582,7 @@ export class Table {
       this.step(performance.now(), 0.016);
       this.painter.resize(w, h, scale);
       let painter = this.painter;
-      if (painter.lost?.()) { painter = create2D(document.createElement('canvas')); painter.resize(w, h, scale); } // the graphics card is busy elsewhere
+      if (painter.lost?.()) { painter = create2D(document.createElement('canvas')); painter.resize(w, h, scale); } // the WebGL context was lost
       painter.draw(this.compose());
       ctx.drawImage(painter.canvas, 0, top, w, h);
       ctx.save(); ctx.translate(0, top); this.write(ctx); ctx.restore();
