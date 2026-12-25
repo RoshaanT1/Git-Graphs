@@ -13,17 +13,15 @@ export const reach = (n) => n.r * (n.arcs ? RING : 1);
 /** A person's distance from the middle: the strongest closest in, the weakest at the rim. */
 const CLOSEST = 0.6;
 
-/** Tilts the table as far up as it can go without making the picture smaller. */
-function aim({ w, h, lens, padFor, steepest = 56 }) {
-  let best;
-  for (let deg = 34; deg <= steepest; deg += 2) {
-    const pitch = (deg * Math.PI) / 180;
-    let rim = Math.min(w, h) / 2;
-    for (let k = 0; k < 6; k++) rim *= frame({ w, h, pitch, lens, rim, pad: padFor(rim) }).zoom; // the padding depends on the size
-    if (!best || rim > best.rim * 0.985) best = { pitch, lens, rim: Math.max(best?.rim ?? 0, rim) };
-  }
-  const pad = padFor(best.rim);
-  return { ...best, pad, view: frame({ w, h, ...best, pad }) };
+/** How the table is seen at first: nearly from above, so nobody at the back is small or crowded. */
+export const TILT = 1.36;
+
+/** Makes the table as large as the stage allows. */
+function aim({ w, h, lens, padFor }) {
+  let rim = Math.min(w, h) / 2;
+  for (let k = 0; k < 8; k++) rim *= frame({ w, h, pitch: TILT, lens, rim, pad: padFor(rim) }).zoom; // the padding depends on the size
+  const pose = { pitch: TILT, lens, rim }, pad = padFor(rim);
+  return { ...pose, pad, view: frame({ w, h, ...pose, pad }) };
 }
 
 /** A disc or ball standing on the table, as a circle on screen. */
@@ -50,7 +48,7 @@ export function ringScene({ centre, people, hubs = [], spokes = false, top = 0, 
 
   const { view, ...pose } = aim({ w, h, lens: 2.9, padFor: (rim) => {
     const disc = rim * 0.112 * RING;
-    return labels ? { x: disc + widest + 12, top: disc * 1.7 + 42, bottom: 50 } : { x: disc + 8, top: disc * 1.7 + 6, bottom: 40 };
+    return labels ? { x: disc + widest + 12, top: disc * 1.4 + 38, bottom: 46 } : { x: disc + 8, top: disc * 1.4 + 6, bottom: 40 };
   } });
   const { rim } = pose;
   const middle = { ...centre, a: FRONT, d: 0, r: rim * 0.18 };
@@ -153,7 +151,7 @@ export function ghostScene({ w, h }) {
 /** Projects in orbits by the last year the user committed, newest closest in. Area shows commits. */
 export function orbitScene({ centre, projects, w, h }) {
   // A long lens, so a project is nearly the same size at the front as at the back.
-  const { view, ...pose } = aim({ w, h, lens: 6, steepest: w < 560 ? 66 : 56, padFor: () => ({ x: 14, top: 26, bottom: 14 }) });
+  const { view, ...pose } = aim({ w, h, lens: 6, padFor: () => ({ x: 14, top: 26, bottom: 14 }) });
   const { rim } = pose;
   const years = [...new Set(projects.map((p) => p.last))].sort((a, b) => b - a);
   const bands = years.slice(0, years.length > 4 ? 3 : 4).map((y) => ({ label: String(y), items: projects.filter((p) => p.last === y) }));

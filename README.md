@@ -17,7 +17,7 @@ Every tab has its own link and can be saved as a PNG.
 
 ## Two ways to look at it
 
-**Orbit**, the default, seats the 15 strongest people around a table. The strongest stands at the front, closest in, and the ring around each portrait shows what their score is made of. Drag to turn it.
+**Orbit**, the default, seats the 15 strongest people around a table. The strongest is at the bottom, closest in, and the ring around each portrait shows what their score is made of. Drag to turn and tilt it.
 
 **Network** draws up to 160 people and the repos between them. Circles are people and squares are repos. A line's colour says what kind of tie it is, and its thickness how strong. Teams end up next to each other because the repos they share pull them together. Drag points around, scroll to zoom, and hover to trace someone's connections.
 

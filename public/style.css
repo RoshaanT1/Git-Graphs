@@ -248,6 +248,7 @@ button:active { transform: scale(.985); }
   [data-state='error'] .panel { margin: 12vh auto; }
 }
 @media (max-width: 420px) {
+  .hint { display: none; } /* names need the room */
   .mark span { display: none; }
   .find { width: auto; flex: 1; min-width: 0; }
   .tools { flex: 1; justify-self: stretch; }

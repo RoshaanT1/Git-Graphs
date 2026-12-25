@@ -10,7 +10,7 @@ import { createPainter as create2D } from './painter-2d.js';
 const FONT = 'Archivo, system-ui, sans-serif';
 const DARK = '#14161a'; // text on a solid gold ball, in both themes
 const KIND = { person: 0, solid: 1, glass: 2, ghost: 3 };
-const PITCH = [0.32, 1.36]; // how flat and how steep the view can get
+const PITCH = [0.32, 1.48]; // how flat and how steep the view can get
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const rest = (v) => ({ v, u: 0 });
@@ -110,7 +110,7 @@ export class Table {
     this.home = { yaw: 0, pitch, lens, rim, x: pad.x, top: pad.top, bottom: pad.bottom };
     if (!this.cam) { // the first time, settle down onto the table
       this.cam = Object.fromEntries(Object.entries(this.home).map(([k, v]) => [k, rest(v)]));
-      if (!this.still.matches) { this.cam.yaw.v = 0.6; this.cam.pitch.v = pitch + 0.3; }
+      if (!this.still.matches) { this.cam.yaw.v = 0.6; this.cam.pitch.v = pitch - 0.5; }
       this.toYaw = 0; this.toPitch = pitch;
     }
     if (this.name !== name) { this.name = name; this.goHome(); }
